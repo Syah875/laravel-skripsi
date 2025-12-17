@@ -13,7 +13,16 @@ return new class extends Migration
     {
         Schema::create('hash_benchmarks', function (Blueprint $table) {
             $table->id();
+            $table->string('algorithm'); // JANGAN pakai ->after('id')
+            $table->enum('operation_type', ['hash', 'verify']);
+            $table->decimal('execution_time', 10, 6);
+            $table->bigInteger('memory_used');
+            $table->json('parameters')->nullable();
             $table->timestamps();
+            
+            // Index untuk query yang lebih cepat
+            $table->index(['algorithm', 'operation_type']);
+            $table->index('created_at');
         });
     }
 

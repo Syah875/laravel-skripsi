@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\HashBenchmark;
 use App\Services\HashingService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class BenchmarkController extends Controller
 {
@@ -34,7 +35,14 @@ class BenchmarkController extends Controller
             ->groupBy('algorithm', 'operation_type')
             ->get();
 
-        return view('benchmark', compact('recentBenchmarks', 'averages'));
+        // Get supported algorithms info
+        $supportedAlgorithms = $this->hashingService->getSupportedAlgorithms();
+        $algorithmInfo = [];
+        foreach ($supportedAlgorithms as $algo) {
+            $algorithmInfo[$algo] = $this->hashingService->getAlgorithmInfo($algo);
+        }
+
+        return view('benchmark', compact('recentBenchmarks', 'averages', 'supportedAlgorithms', 'algorithmInfo'));
     }
 
     /**
@@ -42,78 +50,107 @@ class BenchmarkController extends Controller
      */
     public function runTest(Request $request)
     {
-        $password = $request->input('password', 'TestPassword123!');
-        $iterations = $request->input('iterations', 10);
-        $algorithms = ['argon2id', 'bcrypt', 'scrypt'];
+        // Increase time limit for large iterations
+        set_time_limit(600); // 10 minutes
+        ini_set('memory_limit', '512M');
         
-        $results = [];
+        try {
+            $password = $request->input('password', 'TestPassword123!');
+            $iterations = min((int)$request->input('iterations', 10), 100); // Max 100 iterations
+            
+            // Hanya gunakan algoritma yang tersedia
+            $algorithms = $this->hashingService->getSupportedAlgorithms();
+            
+            if (empty($algorithms)) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'No supported hashing algorithms found on this server.'
+                ], 500);
+            }
+            
+            $results = [];
 
-        foreach ($algorithms as $algorithm) {
-            $hashTimes = [];
-            $verifyTimes = [];
-            $memoryUsages = [];
-            $hashedPassword = null;
+            foreach ($algorithms as $algorithm) {
+                try {
+                    $hashTimes = [];
+                    $verifyTimes = [];
+                    $memoryUsages = [];
+                    $hashedPassword = null;
 
-            for ($i = 0; $i < $iterations; $i++) {
-                // Test hashing
-                $hashResult = $this->hashingService->hashPassword($password, $algorithm);
-                $hashTimes[] = $hashResult['execution_time'];
-                $memoryUsages[] = $hashResult['memory_used'];
-                
-                if ($i === 0) {
-                    $hashedPassword = $hashResult['hash'];
+                    for ($i = 0; $i < $iterations; $i++) {
+                        // Test hashing
+                        $hashResult = $this->hashingService->hashPassword($password, $algorithm);
+                        $hashTimes[] = $hashResult['execution_time'];
+                        $memoryUsages[] = $hashResult['memory_used'];
+                        
+                        if ($i === 0) {
+                            $hashedPassword = $hashResult['hash'];
+                        }
+
+                        // Save benchmark
+                        HashBenchmark::create([
+                            'algorithm' => $algorithm,
+                            'operation_type' => 'hash',
+                            'execution_time' => $hashResult['execution_time'],
+                            'memory_used' => $hashResult['memory_used'],
+                            'parameters' => json_encode($this->hashingService->getAlgorithmInfo($algorithm))
+                        ]);
+
+                        // Test verification
+                        $verifyResult = $this->hashingService->verifyPassword(
+                            $password,
+                            $hashedPassword,
+                            $algorithm
+                        );
+                        $verifyTimes[] = $verifyResult['execution_time'];
+
+                        // Save verification benchmark
+                        HashBenchmark::create([
+                            'algorithm' => $algorithm,
+                            'operation_type' => 'verify',
+                            'execution_time' => $verifyResult['execution_time'],
+                            'memory_used' => $verifyResult['memory_used'],
+                            'parameters' => json_encode($this->hashingService->getAlgorithmInfo($algorithm))
+                        ]);
+                    }
+
+                    $results[$algorithm] = [
+                        'hash' => [
+                            'avg' => array_sum($hashTimes) / count($hashTimes),
+                            'min' => min($hashTimes),
+                            'max' => max($hashTimes),
+                        ],
+                        'verify' => [
+                            'avg' => array_sum($verifyTimes) / count($verifyTimes),
+                            'min' => min($verifyTimes),
+                            'max' => max($verifyTimes),
+                        ],
+                        'memory' => [
+                            'avg' => array_sum($memoryUsages) / count($memoryUsages),
+                        ],
+                        'info' => $this->hashingService->getAlgorithmInfo($algorithm)
+                    ];
+                } catch (\Exception $e) {
+                    Log::error("Benchmark error for $algorithm: " . $e->getMessage());
+                    $results[$algorithm] = [
+                        'error' => $e->getMessage()
+                    ];
                 }
-
-                // Save benchmark
-                HashBenchmark::create([
-                    'algorithm' => $algorithm,
-                    'operation_type' => 'hash',
-                    'execution_time' => $hashResult['execution_time'],
-                    'memory_used' => $hashResult['memory_used'],
-                    'parameters' => json_encode($this->hashingService->getAlgorithmInfo($algorithm))
-                ]);
-
-                // Test verification
-                $verifyResult = $this->hashingService->verifyPassword(
-                    $password,
-                    $hashedPassword,
-                    $algorithm
-                );
-                $verifyTimes[] = $verifyResult['execution_time'];
-
-                // Save verification benchmark
-                HashBenchmark::create([
-                    'algorithm' => $algorithm,
-                    'operation_type' => 'verify',
-                    'execution_time' => $verifyResult['execution_time'],
-                    'memory_used' => $verifyResult['memory_used'],
-                    'parameters' => json_encode($this->hashingService->getAlgorithmInfo($algorithm))
-                ]);
             }
 
-            $results[$algorithm] = [
-                'hash' => [
-                    'avg' => array_sum($hashTimes) / count($hashTimes),
-                    'min' => min($hashTimes),
-                    'max' => max($hashTimes),
-                ],
-                'verify' => [
-                    'avg' => array_sum($verifyTimes) / count($verifyTimes),
-                    'min' => min($verifyTimes),
-                    'max' => max($verifyTimes),
-                ],
-                'memory' => [
-                    'avg' => array_sum($memoryUsages) / count($memoryUsages),
-                ],
-                'info' => $this->hashingService->getAlgorithmInfo($algorithm)
-            ];
+            return response()->json([
+                'success' => true,
+                'results' => $results,
+                'iterations' => $iterations,
+                'supported_algorithms' => $algorithms
+            ]);
+        } catch (\Exception $e) {
+            Log::error("Benchmark test error: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage()
+            ], 500);
         }
-
-        return response()->json([
-            'success' => true,
-            'results' => $results,
-            'iterations' => $iterations
-        ]);
     }
 
     /**
@@ -143,5 +180,23 @@ class BenchmarkController extends Controller
     {
         HashBenchmark::truncate();
         return back()->with('success', 'Benchmark data cleared successfully');
+    }
+
+    /**
+     * Get supported algorithms
+     */
+    public function getSupportedAlgorithms()
+    {
+        $algorithms = $this->hashingService->getSupportedAlgorithms();
+        $info = [];
+        
+        foreach ($algorithms as $algo) {
+            $info[$algo] = $this->hashingService->getAlgorithmInfo($algo);
+        }
+
+        return response()->json([
+            'supported' => $algorithms,
+            'info' => $info
+        ]);
     }
 }

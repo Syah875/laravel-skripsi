@@ -1,0 +1,47 @@
+[90m= [39m[
+    [
+      "[34memail[39m" => "[32mtes123@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mbcrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32mjon123@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mscrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32msyah@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mscrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32mcoba123@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mbcrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32margon11@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32margon2id[39m",
+    ],
+    [
+      "[34memail[39m" => "[32mbcrypt11@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mbcrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32margon2id@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32margon2id[39m",
+    ],
+    [
+      "[34memail[39m" => "[32mscrypt@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mscrypt[39m",
+    ],
+    [
+      "[34memail[39m" => "[32margon2tes@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32margon2id[39m",
+    ],
+    [
+      "[34memail[39m" => "[32margon3@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32margon2id[39m",
+    ],
+    [
+      "[34memail[39m" => "[32mbcrypt2@gmail.com[39m",
+      "[34mhash_algorithm[39m" => "[32mbcrypt[39m",
+    ],
+  ]
+

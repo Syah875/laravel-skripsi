@@ -58,6 +58,11 @@ class AuthController extends Controller
         ]);
 
         // Login user
+if ($this->hashingService->verifyPassword(
+        $request->password,
+        $user->password
+    )) {
+
         Auth::login($user);
 
         return redirect()->route('dashboard')->with('success', 
@@ -65,7 +70,7 @@ class AuthController extends Controller
             "Hash time: " . number_format($hashResult['execution_time'], 2) . " ms"
         );
     }
-
+    }
     /**
      * Show login form
      */

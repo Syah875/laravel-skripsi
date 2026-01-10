@@ -36,7 +36,7 @@
             <div class="mb-6">
                 <label class="flex items-center">
                     <input type="checkbox" name="remember" class="mr-2">
-                    <span class="text-gray-700">Remember me</span>
+                    <span class="text-gray-700">Ingat Saya</span>
                 </label>
             </div>
 
@@ -48,7 +48,7 @@
         </form>
 
         <p class="text-center mt-6 text-gray-600">
-            Don't have an account? 
+            Belum Punya Akun? 
             <a href="{{ route('register') }}" class="text-blue-500 hover:text-blue-600 font-medium">Register</a>
         </p>
     </div>
@@ -56,13 +56,12 @@
     <!-- Info Box -->
     <div class="mt-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
         <h3 class="font-bold text-blue-800 mb-2">
-            <i class="fas fa-info-circle"></i> About This System
+            <i class="fas fa-info-circle"></i> Tentang Sistem
         </h3>
         <p class="text-blue-700 text-sm">
-            This application implements three modern password hashing algorithms: 
+            Aplikasi ini mengimplementasikan tiga hashing modern: 
             <strong>Argon2id</strong>, <strong>Bcrypt</strong>, and <strong>Scrypt</strong>. 
-            Each algorithm will be benchmarked during registration and login to measure 
-            performance metrics.
+           Setiap algoritma akan di benchmark selama registrasi dan login.
         </p>
     </div>
 </div>

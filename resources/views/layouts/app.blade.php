@@ -68,7 +68,7 @@
     <!-- Footer -->
     <footer class="bg-white shadow-lg mt-12">
         <div class="max-w-7xl mx-auto px-4 py-6 text-center text-gray-600">
-            <p>© 2024 Password Hashing Analysis - Skripsi Implementation</p>
+            <p>© 2025 Password Hashing Analysis - Implementasi Skripsi</p>
             <p class="text-sm mt-2">Argon2id vs Bcrypt vs Scrypt Comparison</p>
         </div>
     </footer>

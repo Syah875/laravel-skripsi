@@ -2,168 +2,318 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 
 class HashingService
 {
+    /**
+     * Hash password dengan algoritma yang dipilih
+     */
     public function hashPassword(string $password, string $algorithm): array
     {
-        // Validasi algoritma tersedia
-        if (!$this->isAlgorithmSupported($algorithm)) {
-            throw new \RuntimeException("Algorithm $algorithm is not supported on this server. Please check PHP extensions.");
-        }
-
-        // Force garbage collection dan reset peak
-        gc_collect_cycles();
-        memory_reset_peak_usage();
-        
-        $startTime = microtime(true);
+        $start = microtime(true);
+        $memoryBefore = memory_get_usage();
         
         try {
-            $hashedPassword = match($algorithm) {
-                'argon2id' => $this->hashWithArgon2id($password),
-                'bcrypt' => $this->hashWithBcrypt($password),
+            $hash = match ($algorithm) {
+                'bcrypt' => password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
+                
+                'argon2id' => password_hash($password, PASSWORD_ARGON2ID, [
+                    'memory_cost' => 65536,  // 64 MB
+                    'time_cost' => 4,
+                    'threads' => 1
+                ]),
+                
                 'scrypt' => $this->hashWithScrypt($password),
-                default => throw new \InvalidArgumentException("Unsupported algorithm: $algorithm")
+                
+                default => throw new \RuntimeException("Algorithm '$algorithm' not supported. Use: bcrypt, argon2id, or scrypt"),
             };
+            
+            $executionTime = (microtime(true) - $start) * 1000; // Convert to milliseconds
+            $memoryUsed = memory_get_usage() - $memoryBefore;
+            
+            // Log untuk debugging dan research
+            Log::info('Password hashed successfully', [
+                'algorithm' => $algorithm,
+                'hash_prefix' => substr($hash, 0, 15),
+                'execution_time_ms' => number_format($executionTime, 4),
+                'memory_used_bytes' => $memoryUsed
+            ]);
+            
+            return [
+                'hash' => $hash,
+                'execution_time' => $executionTime,
+                'memory_used' => $memoryUsed,
+                'algorithm' => $algorithm,
+                'hash_length' => strlen($hash),
+                'success' => true
+            ];
+            
         } catch (\Exception $e) {
-            Log::error("Hashing error for $algorithm: " . $e->getMessage());
-            throw new \RuntimeException("Failed to hash with $algorithm: " . $e->getMessage());
+            Log::error('Password hashing failed', [
+                'algorithm' => $algorithm,
+                'error' => $e->getMessage()
+            ]);
+            
+            throw $e;
         }
-        
-        $endTime = microtime(true);
-        $memoryPeak = memory_get_peak_usage(true); // Get peak memory during operation
-        
-        // Calculate approximate memory based on algorithm
-        $memoryUsed = $this->estimateMemoryUsage($algorithm, $memoryPeak);
-        
-        return [
-            'hash' => $hashedPassword,
-            'execution_time' => ($endTime - $startTime) * 1000, // milliseconds
-            'memory_used' => $memoryUsed, // KB
-            'algorithm' => $algorithm
-        ];
     }
-
-    private function estimateMemoryUsage(string $algorithm, int $peakBytes): float
+    
+  /**
+ * Hash password menggunakan Scrypt
+ * Menggunakan scrypt salsa20/8 (format $7$)
+ */
+protected function hashWithScrypt(string $password): string
+{
+    // Generate random salt
+    $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_SALTBYTES);
+    
+    // Derive key menggunakan scrypt dengan parameters yang tepat
+    $derivedKey = sodium_crypto_pwhash_scryptsalsa208sha256(
+        64,  // Output length (64 bytes)
+        $password,
+        $salt,
+        SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_OPSLIMIT_INTERACTIVE,   // 524288
+        SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_MEMLIMIT_INTERACTIVE    // 16777216 (16 MB)
+    );
+    
+    // Format hash string sesuai format Modular Crypt Format (MCF)
+    // Format: $7$params$salt$hash
+    $saltBase64 = rtrim(base64_encode($salt), '=');
+    $keyBase64 = rtrim(base64_encode($derivedKey), '=');
+    
+    // Encode parameters (N=16384, r=8, p=1)
+    $N = 16384;
+    $r = 8;
+    $p = 1;
+    $params = base64_encode(pack('N3', $N, $r, $p));
+    $params = rtrim($params, '=');
+    
+    $hash = sprintf(
+        '$7$%s$%s$%s',
+        $params,
+        $saltBase64,
+        $keyBase64
+    );
+    
+    Log::info('Scrypt hash details', [
+        'N' => $N,
+        'r' => $r,
+        'p' => $p,
+        'opslimit' => SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_OPSLIMIT_INTERACTIVE,
+        'memlimit' => SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_MEMLIMIT_INTERACTIVE,
+        'hash_prefix' => substr($hash, 0, 15),
+        'salt_length' => strlen($salt),
+        'key_length' => strlen($derivedKey)
+    ]);
+    
+    return $hash;
+}
+    
+    /**
+     * Verify password terhadap hash
+     * Mendukung Bcrypt, Argon2id, dan Scrypt
+     */
+    public function verifyPassword(string $password, string $hash, string $algorithm = null): array
     {
-        // Convert to KB and add algorithm-specific estimates
-        $baseMemory = $peakBytes / 1024;
+        $start = microtime(true);
         
-        return match($algorithm) {
-            'argon2id' => max($baseMemory, 65536), // Minimum 64 MB untuk Argon2id
-            'bcrypt' => max($baseMemory, 1024), // Minimum 1 MB untuk Bcrypt
-            'scrypt' => max($baseMemory, 16384), // Minimum 16 MB untuk Scrypt (cost 14)
-            default => $baseMemory
+        try {
+            // Auto-detect algorithm dari hash format jika tidak disediakan
+            if (!$algorithm) {
+                $algorithm = $this->detectAlgorithm($hash);
+            }
+            
+            Log::info('Password verification attempt', [
+                'algorithm' => $algorithm,
+                'hash_prefix' => substr($hash, 0, 15)
+            ]);
+            
+            // Verify berdasarkan algoritma
+            $isValid = match ($algorithm) {
+                'bcrypt', 'argon2id' => password_verify($password, $hash),
+                'scrypt' => $this->verifyScryptHash($password, $hash),
+                default => password_verify($password, $hash), // Fallback
+            };
+            
+            $executionTime = (microtime(true) - $start) * 1000;
+            
+            Log::info('Password verification completed', [
+                'algorithm' => $algorithm,
+                'is_valid' => $isValid,
+                'execution_time_ms' => number_format($executionTime, 4)
+            ]);
+            
+            return [
+                'is_valid' => $isValid,
+                'execution_time' => $executionTime,
+                'algorithm' => $algorithm,
+                'success' => true
+            ];
+            
+        } catch (\Exception $e) {
+            Log::error('Password verification failed', [
+                'error' => $e->getMessage()
+            ]);
+            
+            return [
+                'is_valid' => false,
+                'execution_time' => 0,
+                'success' => false,
+                'error' => $e->getMessage()
+            ];
+        }
+    }
+    
+ /**
+ * Verify Scrypt hash
+ */
+protected function verifyScryptHash(string $password, string $hash): bool
+{
+    // Parse hash format: $7$params$salt$key
+    if (!str_starts_with($hash, '$7$')) {
+        return false;
+    }
+    
+    $parts = explode('$', $hash);
+    if (count($parts) !== 5) {
+        return false;
+    }
+    
+    [, , $paramsEncoded, $saltEncoded, $expectedKeyEncoded] = $parts;
+    
+    // Decode parameters (meskipun kita tidak pakai, untuk validasi saja)
+    $paramsDecoded = base64_decode($paramsEncoded . str_repeat('=', (4 - strlen($paramsEncoded) % 4) % 4));
+    $params = unpack('N3', $paramsDecoded);
+    [$N, $r, $p] = array_values($params);
+    
+    // Decode salt
+    $salt = base64_decode($saltEncoded . str_repeat('=', (4 - strlen($saltEncoded) % 4) % 4));
+    
+    // Derive key dengan password yang diinput
+    $derivedKey = sodium_crypto_pwhash_scryptsalsa208sha256(
+        64,
+        $password,
+        $salt,
+        SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_OPSLIMIT_INTERACTIVE,
+        SODIUM_CRYPTO_PWHASH_SCRYPTSALSA208SHA256_MEMLIMIT_INTERACTIVE
+    );
+    
+    // Encode derived key
+    $derivedKeyEncoded = rtrim(base64_encode($derivedKey), '=');
+    
+    // Compare dengan expected key (timing-safe comparison)
+    return hash_equals($expectedKeyEncoded, $derivedKeyEncoded);
+}
+    
+    /**
+     * Detect algoritma hashing dari format hash string
+     */
+    protected function detectAlgorithm(string $hash): string
+    {
+        return match (true) {
+            str_starts_with($hash, '$argon2id$') => 'argon2id',
+            str_starts_with($hash, '$argon2i$') => 'argon2id',
+            str_starts_with($hash, '$7$') => 'scrypt',
+            str_starts_with($hash, '$2y$') => 'bcrypt',
+            str_starts_with($hash, '$2a$') => 'bcrypt',
+            str_starts_with($hash, '$2b$') => 'bcrypt',
+            default => 'unknown',
         };
     }
-
-    public function verifyPassword(string $password, string $hash, string $algorithm): array
+    
+    /**
+     * Compare semua algoritma untuk benchmarking
+     */
+    public function compareAllAlgorithms(string $password): array
     {
-        // Force garbage collection
-        gc_collect_cycles();
-        memory_reset_peak_usage();
+        $results = [];
         
-        $startTime = microtime(true);
-        
-        try {
-            $isValid = Hash::check($password, $hash);
-        } catch (\Exception $e) {
-            Log::error("Verification error: " . $e->getMessage());
-            $isValid = false;
+        foreach (['bcrypt', 'argon2id', 'scrypt'] as $algo) {
+            try {
+                $results[$algo] = $this->hashPassword($password, $algo);
+            } catch (\Exception $e) {
+                $results[$algo] = [
+                    'success' => false,
+                    'error' => $e->getMessage()
+                ];
+            }
         }
         
-        $endTime = microtime(true);
-        $memoryPeak = memory_get_peak_usage(true);
-        
-        return [
-            'is_valid' => $isValid,
-            'execution_time' => ($endTime - $startTime) * 1000,
-            'memory_used' => $memoryPeak / 1024, // KB
-            'algorithm' => $algorithm
-        ];
+        return $results;
     }
-
-    private function hashWithArgon2id(string $password): string
-    {
-        if (!defined('PASSWORD_ARGON2ID')) {
-            throw new \RuntimeException('Argon2id is not available. PHP must be compiled with libargon2.');
-        }
-
-        return Hash::driver('argon2id')->make($password, [
-            'memory' => 65536, // 64 MB
-            'time' => 4,
-            'threads' => 2,
-        ]);
-    }
-
-    private function hashWithBcrypt(string $password): string
-    {
-        return Hash::driver('bcrypt')->make($password, [
-            'rounds' => 12,
-        ]);
-    }
-
-    private function hashWithScrypt(string $password): string
-    {
-        if (!defined('PASSWORD_SCRYPT') && !extension_loaded('scrypt')) {
-            throw new \RuntimeException('Scrypt is not available. Requires PHP 7.2+ with scrypt support.');
-        }
-
-        // Gunakan scrypt_hash jika PASSWORD_SCRYPT tidak tersedia tapi extension loaded
-        if (defined('PASSWORD_SCRYPT')) {
-            return password_hash($password, PASSWORD_SCRYPT, [
-                'cost' => 14,
-            ]);
-        } else {
-            // Fallback menggunakan fungsi scrypt langsung
-            $salt = random_bytes(32);
-            $hash = scrypt($password, $salt, 16384, 8, 1, 64);
-            return base64_encode($salt . $hash);
-        }
-    }
-
+    
+    /**
+     * Get informasi detail algoritma
+     */
     public function getAlgorithmInfo(string $algorithm): array
     {
-        return match($algorithm) {
-            'argon2id' => [
-                'name' => 'Argon2id',
-                'memory' => '64 MB',
-                'time_cost' => 4,
-                'threads' => 2,
-                'description' => 'Hybrid version combining Argon2i and Argon2d',
-                'supported' => $this->isAlgorithmSupported('argon2id')
-            ],
+        return match ($algorithm) {
             'bcrypt' => [
                 'name' => 'Bcrypt',
-                'rounds' => 12,
-                'description' => 'Based on Blowfish cipher',
-                'supported' => $this->isAlgorithmSupported('bcrypt')
+                'description' => 'Industry standard password hashing algorithm',
+                'cost' => 12,
+                'security_level' => 'High',
+                'year_introduced' => 1999,
+                'recommended' => true
+            ],
+            'argon2id' => [
+                'name' => 'Argon2id',
+                'description' => 'Winner of Password Hashing Competition 2015',
+                'memory_cost' => '64 MB',
+                'time_cost' => 4,
+                'threads' => 1,
+                'security_level' => 'Very High',
+                'year_introduced' => 2015,
+                'recommended' => true
             ],
             'scrypt' => [
                 'name' => 'Scrypt',
-                'cost' => 14,
-                'description' => 'Memory-hard function',
-                'supported' => $this->isAlgorithmSupported('scrypt')
+                'description' => 'Memory-hard key derivation function (Salsa20/8)',
+                'N' => 16384,
+                'r' => 8,
+                'p' => 1,
+                'security_level' => 'High',
+                'year_introduced' => 2009,
+                'recommended' => true
             ],
-            default => []
+            default => [
+                'name' => 'Unknown',
+                'description' => 'Algorithm not recognized',
+                'recommended' => false
+            ]
         };
     }
-
-    public function isAlgorithmSupported(string $algorithm): bool
-    {
-        return match($algorithm) {
-            'argon2id' => defined('PASSWORD_ARGON2ID'),
-            'bcrypt' => defined('PASSWORD_BCRYPT'),
-            'scrypt' => defined('PASSWORD_SCRYPT') || extension_loaded('scrypt'),
-            default => false
-        };
-    }
-
-    public function getSupportedAlgorithms(): array
-    {
-        $algorithms = ['argon2id', 'bcrypt', 'scrypt'];
-        return array_filter($algorithms, fn($algo) => $this->isAlgorithmSupported($algo));
-    }
+/**
+ * Get list of supported algorithms
+ */
+public function getSupportedAlgorithms(): array
+{
+    return [
+        [
+            'id' => 'bcrypt',
+            'name' => 'Bcrypt',
+            'description' => 'Industry standard password hashing',
+            'security_level' => 'High',
+            'year_introduced' => 1999,
+            'recommended' => true
+        ],
+        [
+            'id' => 'argon2id',
+            'name' => 'Argon2id',
+            'description' => 'Winner of Password Hashing Competition 2015',
+            'security_level' => 'Very High',
+            'year_introduced' => 2015,
+            'recommended' => true
+        ],
+        [
+            'id' => 'scrypt',
+            'name' => 'Scrypt',
+            'description' => 'Memory-hard key derivation function',
+            'security_level' => 'High',
+            'year_introduced' => 2009,
+            'recommended' => true
+        ]
+    ];
+}
 }

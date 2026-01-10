@@ -130,7 +130,7 @@
     @if($averages->count() > 0)
     <div class="bg-white rounded-lg shadow p-6">
         <div class="flex justify-between items-center mb-4">
-            <h3 class="text-xl font-bold">Historical Statistics</h3>
+            <h3 class="text-xl font-bold">Histori Statistik</h3>
             <form action="{{ route('benchmark.clear') }}" method="POST" 
                   onsubmit="return confirm('Are you sure you want to clear all benchmark data?')">
                 @csrf

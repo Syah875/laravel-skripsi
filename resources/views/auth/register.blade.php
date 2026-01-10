@@ -12,7 +12,7 @@
             
             <!-- Name -->
             <div class="mb-4">
-                <label class="block text-gray-700 font-medium mb-2">Name</label>
+                <label class="block text-gray-700 font-medium mb-2">Nama</label>
                 <input type="text" name="name" value="{{ old('name') }}"
                        class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('name') border-red-500 @enderror"
                        required>
@@ -41,18 +41,18 @@
                 @error('password')
                 <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                 @enderror
-                <p class="text-gray-500 text-sm mt-1">Minimum 8 characters</p>
+                <p class="text-gray-500 text-sm mt-1">Minimal 8 karakter</p>
             </div>
 
-            <!-- Password Confirmation -->
+            <!-- Konfirmasi Password -->
             <div class="mb-4">
-                <label class="block text-gray-700 font-medium mb-2">Confirm Password</label>
+                <label class="block text-gray-700 font-medium mb-2">Konfirmasi Password</label>
                 <input type="password" name="password_confirmation"
                        class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                        required>
             </div>
 
-            <!-- Hash Algorithm Selection -->
+            <!-- Pilih Hash Algorithma -->
             <div class="mb-6">
                 <label class="block text-gray-700 font-medium mb-2">Hash Algorithm</label>
                 <div class="space-y-2">
@@ -62,7 +62,7 @@
                                class="mr-3" required>
                         <div>
                             <div class="font-medium">Argon2id</div>
-                            <div class="text-sm text-gray-600">Winner of Password Hashing Competition (2015)</div>
+                            
                         </div>
                     </label>
                     
@@ -72,7 +72,7 @@
                                class="mr-3" required>
                         <div>
                             <div class="font-medium">Bcrypt</div>
-                            <div class="text-sm text-gray-600">Industry standard, widely adopted</div>
+                           
                         </div>
                     </label>
                     
@@ -82,7 +82,7 @@
                                class="mr-3" required>
                         <div>
                             <div class="font-medium">Scrypt</div>
-                            <div class="text-sm text-gray-600">Memory-hard function</div>
+                            
                         </div>
                     </label>
                 </div>
@@ -99,7 +99,7 @@
         </form>
 
         <p class="text-center mt-6 text-gray-600">
-            Already have an account? 
+            Sudah Punya Akun?
             <a href="{{ route('login') }}" class="text-blue-500 hover:text-blue-600 font-medium">Login</a>
         </p>
     </div>
